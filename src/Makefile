@@ -1,85 +1,132 @@
-# ============================================================================
-# Makefile for AED 2026/2027 1st Project: VectorScene ADT
-# ============================================================================
+# ==============================================================================
+# AED 2026/2027 - 2º Projeto: Grafos Orientados e Conjuntos Dominantes
+# DETI / Universidade de Aveiro
+# ==============================================================================
 
-CC = gcc
-CFLAGS = -Wall -Wextra -Wpedantic -std=c17 -g -O2
-LDFLAGS = -lm
+# Compilador e Flags
+CC ?= gcc
+CFLAGS ?= -Wall -Wextra -O2 -g -std=c17 -I.
+LDFLAGS ?= -lm
 
-# Test suite target
-TEST_SRC = unit_tests.c primitive.c vector_scene.c
-TEST_OBJ = $(TEST_SRC:.c=.o)
-TEST_TARGET = unit_tests
+# Valgrind e Flags de Verificação de Memória
+VALGRIND ?= valgrind
+VALGRIND_FLAGS ?= --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1
 
-# Demo application target
-DEMO_SRC = demo_app.c primitive.c vector_scene.c
-DEMO_OBJ = $(DEMO_SRC:.c=.o)
-DEMO_TARGET = demo_app
+# Executáveis de Testes de Referência
+TEST_EXECS = test_GraphGenerator test_Counters
 
-# Testes proprios do grupo (casos limite, estabilidade, contadores)
-MEUS_SRC = meus_testes.c primitive.c vector_scene.c
-MEUS_OBJ = $(MEUS_SRC:.c=.o)
-MEUS_TARGET = meus_testes
+# Executáveis de Testes e Benchmarks dos Estudantes
+STUDENT_TEST_EXECS = test_IndicesSet_student test_Graph_student test_GraphDominatingSets_student
+STUDENT_BENCHMARK_EXEC = benchmark_DominatingSets_student
 
-# Benchmark (ordenacao e picking): ./benchmark sort | ./benchmark pick
-BENCH_SRC = benchmark.c primitive.c vector_scene.c
-BENCH_OBJ = $(BENCH_SRC:.c=.o)
-BENCH_TARGET = benchmark
+.PHONY: all help tests run_tests benchmark benchmark-student student valgrind valgrind-tests valgrind-benchmark valgrind-benchmark-student valgrind-student clean
 
-# Gerar uma imagem a partir de um ficheiro .vsc
-RENDER_SRC = renderizar.c primitive.c vector_scene.c
-RENDER_OBJ = $(RENDER_SRC:.c=.o)
-RENDER_TARGET = renderizar
+# Meta-alvo padrão: Compila os testes de referência
+all: $(TEST_EXECS) $(STUDENT_TEST_EXECS) $(STUDENT_BENCHMARK_EXEC)
 
-all: $(TEST_TARGET) $(DEMO_TARGET) $(BENCH_TARGET) $(MEUS_TARGET) $(RENDER_TARGET)
+# Exibe ajuda sobre as metas do Makefile
+help:
+	@echo "========================================================================"
+	@echo " AED 2026/2027 - Opções de Compilação (Makefile)"
+	@echo "========================================================================"
+	@echo "  make all                        - Compila todos os testes e o benchmark"
+	@echo "  make tests                      - Compila e executa todos os testes unitários"
+	@echo "  make benchmark                  - Compila e executa o benchmark dos estudantes"
+	@echo "  make valgrind                   - Executa o Valgrind sobre os testes unitários"
+	@echo "  make valgrind-benchmark         - Executa o Valgrind sobre o benchmark dos estudantes"
+	@echo "  make clean                      - Remove executáveis, ficheiros objeto e temporários"
+	@echo "========================================================================"
 
-$(TEST_TARGET): $(TEST_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+# --- Compilação dos Módulos Auxiliares (.o) ---
 
-$(DEMO_TARGET): $(DEMO_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
-
-$(BENCH_TARGET): $(BENCH_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
-
-$(MEUS_TARGET): $(MEUS_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
-
-$(RENDER_TARGET): $(RENDER_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
-
-%.o: %.c primitive.h primitive_internal.h vector_scene.h
+GraphGenerator.o: GraphGenerator.c GraphGenerator.h Graph.h IndicesSet.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
-test: $(TEST_TARGET)
-	./$(TEST_TARGET)
+Counters.o: Counters.c Counters.h
+	$(CC) $(CFLAGS) -c $< -o $@
 
-test-fase1: $(TEST_TARGET)
-	./$(TEST_TARGET) 1
+# --- Compilação dos Módulos dos Estudantes (.o) ---
 
-test-fase2: $(TEST_TARGET)
-	./$(TEST_TARGET) 2
+IndicesSet_student.o: IndicesSet_student.c IndicesSet.h
+	$(CC) $(CFLAGS) -c $< -o $@
 
-test-fase3: $(TEST_TARGET)
-	./$(TEST_TARGET) 3
+Graph_student.o: Graph_student.c Graph.h IndicesSet.h
+	$(CC) $(CFLAGS) -c $< -o $@
 
-test-fase4: $(TEST_TARGET)
-	./$(TEST_TARGET) 4
+GraphDominatingSets_student.o: GraphDominatingSets_student.c GraphDominatingSets.h Graph.h IndicesSet.h Counters.h
+	$(CC) $(CFLAGS) -c $< -o $@
 
-test-fase5: $(TEST_TARGET)
-	./$(TEST_TARGET) 5
+# --- Executáveis de Testes Unitários para os Módulos Auxiliares ---
 
-meus-testes: $(MEUS_TARGET)
-	./$(MEUS_TARGET)
+test_GraphGenerator: test_GraphGenerator.c GraphGenerator.o Graph_student.o IndicesSet_student.o
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
-demo: $(DEMO_TARGET)
-	./$(DEMO_TARGET)
+test_Counters: test_Counters.c Counters.o GraphDominatingSets_student.o GraphGenerator.o Graph_student.o IndicesSet_student.o
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
-memcheck: $(TEST_TARGET) $(MEUS_TARGET)
-	valgrind --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=all --error-exitcode=99 ./$(TEST_TARGET)
-	valgrind --leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=all --error-exitcode=99 ./$(MEUS_TARGET)
+# --- Executável de Benchmarking ---
+
+$(STUDENT_BENCHMARK_EXEC): benchmark_DominatingSets_student.c GraphDominatingSets_student.o GraphGenerator.o Counters.o Graph_student.o IndicesSet_student.o
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+
+# --- Executáveis de Teste dos Estudantes ---
+
+test_IndicesSet_student: test_IndicesSet.c IndicesSet_student.o
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+
+test_Graph_student: test_Graph.c Graph_student.o IndicesSet_student.o
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+
+test_GraphDominatingSets_student: test_GraphDominatingSets.c GraphDominatingSets_student.o Graph_student.o IndicesSet_student.o Counters.o GraphGenerator.o
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+
+# --- Execução Automatizada dos Testes e Benchmarks ---
+
+tests: run_tests
+
+run_tests: $(TEST_EXECS) $(STUDENT_TEST_EXECS)
+	@echo "------------------------------------------------------------------------"
+	@echo " Executando Suíte de Testes Unitários de Referência"
+	@echo "------------------------------------------------------------------------"
+	@./test_IndicesSet_student
+	@./test_Graph_student
+	@./test_GraphGenerator
+	@./test_Counters
+	@./test_GraphDominatingSets_student
+
+benchmark: $(STUDENT_BENCHMARK_EXEC)
+	@echo "------------------------------------------------------------------------"
+	@echo " Executando Suíte de Benchmarking dos Estudantes"
+	@echo "------------------------------------------------------------------------"
+	@./$(STUDENT_BENCHMARK_EXEC)
+
+# --- Integração com o Valgrind ---
+
+valgrind: $(TEST_EXECS) $(STUDENT_TEST_EXECS)
+	@echo "------------------------------------------------------------------------"
+	@echo " Executando Valgrind nos Testes dos Estudantes"
+	@echo "------------------------------------------------------------------------"
+	@for exec in $(STUDENT_TEST_EXECS); do \
+		echo "\n=== [VALGRIND] Executável Estudante: $$exec ==="; \
+		$(VALGRIND) $(VALGRIND_FLAGS) ./$$exec || exit 1; \
+	done
+	@echo "------------------------------------------------------------------------"
+	@echo " Executando Valgrind nos Testes dos Modulos Auxiliares"
+	@echo "------------------------------------------------------------------------"
+	@for exec in $(TEST_EXECS); do \
+		echo "\n=== [VALGRIND] Executável: $$exec ==="; \
+		$(VALGRIND) $(VALGRIND_FLAGS) ./$$exec || exit 1; \
+	done
+
+valgrind-benchmark: $(STUDENT_BENCHMARK_EXEC)
+	@echo "------------------------------------------------------------------------"
+	@echo " Executando Valgrind no Benchmarking dos Estudantes"
+	@echo "------------------------------------------------------------------------"
+	$(VALGRIND) $(VALGRIND_FLAGS) ./$(STUDENT_BENCHMARK_EXEC)
+
+# --- Limpeza de Ficheiros Gerados ---
 
 clean:
-	rm -f *.o $(TEST_TARGET) $(DEMO_TARGET) $(BENCH_TARGET) $(MEUS_TARGET) $(RENDER_TARGET)
-
-.PHONY: all test test-fase1 test-fase2 test-fase3 test-fase4 test-fase5 meus-testes demo memcheck clean
+	rm -f *.o $(TEST_EXECS) $(STUDENT_BENCHMARK_EXEC) $(STUDENT_TEST_EXECS)
+	rm -f benchmark_results.csv temp_*.txt .graph_gen_tmp_*.txt
+	@echo "Limpeza concluída."
