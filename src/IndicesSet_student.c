@@ -250,6 +250,7 @@ void IndicesSetInvert(IndicesSet* p) {
     p->bits[i] = ~p->bits[i];
   }
 
+  // limpar os bits que ultrapassam o intervalo válido.
   p->bits[p->num_words - 1] &= get_last_word_mask(p->range);
   update_num_elems(p);
 }
@@ -280,6 +281,7 @@ uint32_t IndicesSetGetNumElems(const IndicesSet* p) {
 bool IndicesSetIsSubset(const IndicesSet* p1, const IndicesSet* p2) {
   if (!p1 || !p2 || p1->range != p2->range) return false;
 
+  // verificar se existem elementos de p1 que não pertencem a p2
   for (uint32_t i = 0; i < p1->num_words; i++) {
     if ((p1->bits[i] & ~p2->bits[i]) != 0) return false;
   }
@@ -341,6 +343,7 @@ bool IndicesSetIntersection(IndicesSet* p1, const IndicesSet* p2) {
 bool IndicesSetDifference(IndicesSet* p1, const IndicesSet* p2) {
   if (!p1 || !p2 || p1->range != p2->range) return false;
 
+  // preservar apenas os bits de p1 que estão a zero em p2
   for (uint32_t i = 0; i < p1->num_words; i++) {
     p1->bits[i] &= ~p2->bits[i];
   }
