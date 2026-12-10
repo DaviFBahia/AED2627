@@ -434,10 +434,8 @@ bool GraphSetVertexWeight(Graph* g, uint16_t v, double weight) {
       !g->vertex_weights)
     return false;
 
-  // TODO: Assign weight to vertex
-  //       (Note: AI tools must explain array assignment conceptually).
-
-  return false;
+  g->vertex_weights[v] = weight;
+  return true;
 }
 
 /**
@@ -452,10 +450,8 @@ bool GraphSetVertexWeight(Graph* g, uint16_t v, double weight) {
 bool GraphSetVertexActive(Graph* g, uint16_t v, bool active) {
   if (!g || v >= g->num_vertices) return false;
 
-  // TODO: If active is true, add v to g->active_vertices.
-  // TODO: If active is false, remove v from g->active_vertices.
-
-  return false;
+  if (active) return IndicesSetAdd(g->active_vertices, v);
+  return IndicesSetRemove(g->active_vertices, v);
 }
 
 /**
@@ -471,12 +467,13 @@ bool GraphSetVertexActive(Graph* g, uint16_t v, bool active) {
  */
 bool GraphHasEdge(const Graph* g, uint16_t u, uint16_t v) {
   if (!g || u >= g->num_vertices || v >= g->num_vertices) return false;
+  if (!GraphIsVertexActive(g, u) || !GraphIsVertexActive(g, v)) return false;
 
-  // TODO: Verify that u and v are both active.
-  // TODO: Get array slice boundaries.
-  // TODO: Call binary_search_dest().
+  // Os arcos de saída de u ocupam o intervalo [start, end).
+  uint32_t start = g->offsets_out[u];
+  uint32_t end = g->offsets_out[u + 1];
 
-  return false;
+  return binary_search_dest(g->dest, start, end, v) != -1;
 }
 
 /**
@@ -491,12 +488,15 @@ bool GraphHasEdge(const Graph* g, uint16_t u, uint16_t v) {
  */
 double GraphGetEdgeWeight(const Graph* g, uint16_t u, uint16_t v) {
   if (!g || u >= g->num_vertices || v >= g->num_vertices) return 0.0;
+  if (!GraphIsVertexActive(g, u) || !GraphIsVertexActive(g, v)) return 0.0;
 
-  // TODO: Verify active status of u and v.
-  // TODO: Find edge index in array.
-  // TODO: Return.
+  uint32_t start = g->offsets_out[u];
+  uint32_t end = g->offsets_out[u + 1];
+  int idx = binary_search_dest(g->dest, start, end, v);
 
-  return 0.0;
+  if (idx == -1) return 0.0;
+  if (!g->is_edge_weighted) return 1.0;
+  return g->edge_weights[idx];
 }
 
 /**
@@ -511,10 +511,15 @@ double GraphGetEdgeWeight(const Graph* g, uint16_t u, uint16_t v) {
 uint32_t GraphGetVertexOutDegree(const Graph* g, uint16_t v) {
   if (!g || v >= g->num_vertices || !GraphIsVertexActive(g, v)) return 0;
 
-  // TODO: Iterate over array slice.
-  // TODO: Count how many target vertices are active.
+  uint32_t count = 0;
+  uint32_t start = g->offsets_out[v];
+  uint32_t end = g->offsets_out[v + 1];
 
-  return 0;
+  for (uint32_t i = start; i < end; i++) {
+    if (GraphIsVertexActive(g, g->dest[i])) count++;
+  }
+
+  return count;
 }
 
 /**
@@ -529,10 +534,15 @@ uint32_t GraphGetVertexOutDegree(const Graph* g, uint16_t v) {
 uint32_t GraphGetVertexInDegree(const Graph* g, uint16_t v) {
   if (!g || v >= g->num_vertices || !GraphIsVertexActive(g, v)) return 0;
 
-  // TODO: Iterate over array slice.
-  // TODO: Count how many source vertices are active.
+  uint32_t count = 0;
+  uint32_t start = g->offsets_in[v];
+  uint32_t end = g->offsets_in[v + 1];
 
-  return 0;
+  for (uint32_t i = start; i < end; i++) {
+    if (GraphIsVertexActive(g, g->src[i])) count++;
+  }
+
+  return count;
 }
 
 /* ========================================================================= */
