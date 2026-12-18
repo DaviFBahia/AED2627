@@ -257,6 +257,137 @@ static void run_demo_benchmark(FILE* csv_file) {
  * dominância.
  */
 
+/* Parâmetros comuns a todos os ensaios (seed fixa => resultados
+ * reproduzíveis). */
+#define BENCH_SEED 42
+#define SCALING_MIN_V 4
+#define SCALING_MAX_V 24 /* 2^24 subconjuntos: ~15 s por execução */
+#define FIXED_V 14       /* V usado nos ensaios de densidade e OUT vs IN */
+#define TOPOLOGY_V 12    /* V usado na comparação de topologias (grelha 3x4) */
+
+/**
+ * Função auxiliar: imprime o título de um ensaio e o cabeçalho da tabela.
+ */
+static void print_section_header(const char* title) {
+  printf("\n %s\n", title);
+  printf(
+      " | Topologia      |   V |    E | Tipo    | Modo  |     Tempo (ms) | "
+      "Subconjuntos   | OptS | OptWeight |\n");
+}
+
+/**
+ * Função auxiliar: corre o MDS (cardinalidade) e o MWDS (peso) sobre o mesmo
+ * grafo e modo de dominância, imprime e exporta as duas linhas para o CSV.
+ * Não destrói o grafo (fica a cargo do chamador).
+ */
+static void run_mds_and_mwds(FILE* csv_file, const char* name, Graph* g,
+                             DominanceType dom_type, double p) {
+  BenchmarkResult res = run_single_benchmark(name, g, dom_type, false, p);
+  print_terminal_row(&res);
+  write_csv_row(csv_file, &res);
+
+  res = run_single_benchmark(name, g, dom_type, true, p);
+  print_terminal_row(&res);
+  write_csv_row(csv_file, &res);
+}
+
+/**
+ * Ensaio 1 - Escalabilidade: V cresce de 2 em 2 com p fixo, para observar o
+ * crescimento exponencial (subconjuntos = 2^V, tempo ~ duplica por vértice).
+ */
+static void run_scaling_benchmark(FILE* csv_file) {
+  print_section_header("ENSAIO 1: Escalabilidade (Erdos-Renyi, p = 0.25)");
+
+  for (uint16_t v = SCALING_MIN_V; v <= SCALING_MAX_V; v += 2) {
+    GraphGenParams params = GraphGenDefaultParams(v);
+    params.edge_probability = 0.25;
+    params.seed = BENCH_SEED;
+
+    Graph* g = GraphGenRandomER(&params);
+    if (!g) continue;
+    run_mds_and_mwds(csv_file, "ER_Scaling", g, DOMINANCE_OUT, 0.25);
+    GraphDestroy(&g);
+  }
+}
+
+/**
+ * Ensaio 2 - Densidade: V fixo e p variável. O número de subconjuntos não
+ * muda; mudam o trabalho por verificação e a dimensão da solução ótima.
+ */
+static void run_density_benchmark(FILE* csv_file) {
+  print_section_header("ENSAIO 2: Impacto da densidade (Erdos-Renyi, V = 14)");
+
+  const double probabilities[] = {0.10, 0.25, 0.50, 0.75, 0.90};
+  const int num_probabilities =
+      sizeof(probabilities) / sizeof(probabilities[0]);
+
+  for (int i = 0; i < num_probabilities; i++) {
+    GraphGenParams params = GraphGenDefaultParams(FIXED_V);
+    params.edge_probability = probabilities[i];
+    params.seed = BENCH_SEED;
+
+    Graph* g = GraphGenRandomER(&params);
+    if (!g) continue;
+    run_mds_and_mwds(csv_file, "ER_Density", g, DOMINANCE_OUT,
+                     probabilities[i]);
+    GraphDestroy(&g);
+  }
+}
+
+/**
+ * Ensaio 3 - Topologias especiais com o mesmo V: verifica se a estrutura do
+ * grafo influencia o tempo e a solução ótima (ex.: estrela => |D| = 1,
+ * ciclo => |D| = ceil(V/3)).
+ */
+static void run_topology_benchmark(FILE* csv_file) {
+  print_section_header("ENSAIO 3: Topologias especiais (V = 12, nao-orientados)");
+
+  const char* names[] = {"Star", "Cycle", "Path", "Complete", "Grid_3x4"};
+  Graph* graphs[] = {
+      GraphGenStar(TOPOLOGY_V, false, true),
+      GraphGenCycle(TOPOLOGY_V, false, true),
+      GraphGenPath(TOPOLOGY_V, false, true),
+      GraphGenCompleteTopology(TOPOLOGY_V, false, true),
+      GraphGenGrid(3, 4, false, true),
+  };
+  const int num_graphs = sizeof(graphs) / sizeof(graphs[0]);
+
+  for (int i = 0; i < num_graphs; i++) {
+    if (!graphs[i]) continue;
+    run_mds_and_mwds(csv_file, names[i], graphs[i], DOMINANCE_OUT, 0.0);
+    GraphDestroy(&graphs[i]);
+  }
+}
+
+/**
+ * Ensaio 4 - Grafos orientados: o MESMO grafo é resolvido em Out-Dominance e
+ * em In-Dominance, para comparar tempos e soluções ótimas.
+ */
+static void run_out_vs_in_benchmark(FILE* csv_file) {
+  print_section_header("ENSAIO 4: Out-Dominance vs In-Dominance (orientados)");
+
+  /* Grafo aleatório orientado */
+  GraphGenParams params = GraphGenDefaultParams(FIXED_V);
+  params.edge_probability = 0.25;
+  params.is_digraph = true;
+  params.seed = BENCH_SEED;
+
+  Graph* er = GraphGenRandomER(&params);
+  if (er) {
+    run_mds_and_mwds(csv_file, "ER_Digraph", er, DOMINANCE_OUT, 0.25);
+    run_mds_and_mwds(csv_file, "ER_Digraph", er, DOMINANCE_IN, 0.25);
+    GraphDestroy(&er);
+  }
+
+  /* Estrela orientada (0 -> folhas): caso extremo de assimetria */
+  Graph* star = GraphGenStar(TOPOLOGY_V, true, true);
+  if (star) {
+    run_mds_and_mwds(csv_file, "Star_Digraph", star, DOMINANCE_OUT, 0.0);
+    run_mds_and_mwds(csv_file, "Star_Digraph", star, DOMINANCE_IN, 0.0);
+    GraphDestroy(&star);
+  }
+}
+
 int main(void) {
   printf(
       "========================================================================"
@@ -282,7 +413,11 @@ int main(void) {
   /* Executar demonstração de exemplo */
   run_demo_benchmark(csv_file);
 
-  /* TODO: Invoquem aqui as vossas funções de benchmark customizadas! */
+  /* Campanha de testes computacionais */
+  run_scaling_benchmark(csv_file);
+  run_density_benchmark(csv_file);
+  run_topology_benchmark(csv_file);
+  run_out_vs_in_benchmark(csv_file);
 
   if (csv_file) {
     fclose(csv_file);
